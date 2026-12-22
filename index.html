@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex,nofollow"><title>單字獵人</title>
+<link rel="stylesheet" href="css/style.css"></head><body>
+<canvas id="cv" aria-hidden="true"></canvas>
+<main id="home" class="screen"></main>
+<section id="play" class="screen" hidden>
+  <header id="hud"><button id="bPause" class="ic" aria-label="暫停">Ⅱ</button><div id="shield" aria-label="護盾"></div><div id="prog"></div><div id="score">0</div></header>
+  <div id="prompt" aria-live="polite"></div>
+  <div id="field"></div>
+  <div id="tiles" hidden></div>
+  <div id="note" role="status"></div>
+</section>
+<section id="modal" hidden></section>
+<script src="js/config.js"></script><script src="js/data.js"></script><script src="js/logic.js"></script>
+<script src="js/store.js"></script><script src="js/sound.js"></script><script src="js/scene.js"></script><script src="js/teacher.js"></script><script src="js/game.js"></script>
+</body></html>
