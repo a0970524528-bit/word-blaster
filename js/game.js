@@ -1,182 +1,168 @@
+// 介面層：首頁、任務卡、字卡、目標、橫幅、搖桿。規則在 core.js，畫面在 view3d.js 或 world.js（2D）
 (function () {
-  const $ = s => document.querySelector(s), S = window.WBS, A = window.WBA, C = window.WBC, L = window.WB;
-  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-  const btn = (txt, cls, fn) => { const b = el('button', cls, txt); b.onclick = fn; return b; };
-  let data = S.boot && S.remote && S.boot.data || WB_DATA, items = L.buildItems(data), set = S.settingsNow();
-  const today = () => L.day(Date.now()), phone = () => Math.min(innerWidth, innerHeight) < 600;
-  let G = null, jobs = [], heard = false;
-  const T = { speed: 1 }; // 測試時可加速
-  const after = (s, f) => jobs.push({ s, f });
-  const totalStars = () => Object.values(S.lv).reduce((a, l) => a + (l.stars || 0), 0);
+  const $ = s => document.querySelector(s), S = window.EAS, A = window.WBA, P = window.EAA, L = window.EA;
+  const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }, btn = (x, c, f) => { const b = el('button', c, x); b.onclick = f; return b; };
+  let words = window.EA_WORDS, ui = {}, V = null, clock = 0; const T = { speed: 1 }, fps = { sum: 0, n: 0, min: 0, rid: '', bad: 0, low: 0, all: [] };
+  const device = /iPhone|iPod/.test(navigator.userAgent) ? 'iphone' : /iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? 'ipad' : /Android/.test(navigator.userAgent) ? 'android' : 'desktop';
+  const K = EAC.create({ S, words, bank: S.remote && S.remoteBank || window.EA_BANK, info: () => ({ device, audio: A.status(), view: V ? V.name : '', fps: fps.n ? Math.round(fps.sum / fps.n) : null }) });
+  const I = (n, c) => EAI.ico(n, c), ib = (n, t, c, f) => { const b = btn('', c, f); b.append(I(n), el('span', '', t)); return b; }, calm = () => S.calm || matchMedia('(prefers-reduced-motion:reduce)').matches;
+  // 3D 模型拍的照片；拍不了就用手繪圖
+  const shot = (kind, arg, w, h, alt) => { try { if (EAV3Ok() && V && V.name === '3D') { const p = EAV3.photo(kind, arg, w, h); if (p) return p; } } catch (e) { } return alt(); }, bossShot = (id, w, h) => shot('boss', id, w, h, () => P.bossPic(id, w, h));
+  const wipe = () => { const w = $('#wipe'); w.classList.remove('on'); if (calm()) return; void w.offsetWidth; w.classList.add('on'); A.whoosh(); };
+  const set = K.set, level = K.level, say = t => A.say(t), hearBtn = (t, cb, tip) => ib(tip ? 'bulb' : 'speaker', tip || '再聽一次', 'btn hear', () => { cb ? cb() : say(t); });
 
   // ---------- 首頁 ----------
   function home() {
-    G = null; jobs = []; C.foes = []; C.boss = null; C.gunOn = false; A.hush(); set = S.settingsNow();
-    $('#play').hidden = true; $('#modal').hidden = true; const h = $('#home'); h.hidden = false; h.replaceChildren();
-    const w = el('div', 'wrap'); h.append(w);
-    const st = L.levelState(data.levels, items, S.prog, S.lv, set), passed = Object.values(st).filter(x => x.passed).length, stars = totalStars();
-    const top = el('div', 'top'), t = el('h1', '', '單字獵人'); top.append(t); let hold;
-    t.onpointerdown = () => hold = setTimeout(() => WBT.open(items, data, home), 3000); t.onpointerup = t.onpointerleave = t.onpointercancel = () => clearTimeout(hold); t.oncontextmenu = e => e.preventDefault();
-    const s = el('div', 'stats'); for (const [n, l] of [[passed + ' / ' + data.levels.length, '關'], [stars, '顆星']]) { const d = el('div'); d.append(el('b', '', n), l); s.append(d); } top.append(s); w.append(top);
-    const next = data.levels.find(l => st[l.id].open && !st[l.id].passed), go = el('button', 'go');
-    const seenAny = Object.values(items).filter(i => i.main && S.prog[i.id]).length;
-    if (next) { go.append(rounds() ? '繼續闖關' : '開始', Object.assign(el('small'), { textContent: next.name })); go.onclick = () => start(next.id); } else { go.append('無限複習', Object.assign(el('small'), { textContent: '全部關卡都打完了，來守住這些字' })); go.onclick = () => start('INF'); }
-    w.append(go);
-    const inf = (S.lv.B1 || {}).passed && next && seenAny >= 5; if (inf) w.append(btn('無限複習：打以前學過的字', 'btn', () => start('INF')));
-    for (const [k, n] of [['B', '基礎基地'], ['C', '童話與世界'], ['V', '動詞變身工廠']]) {
-      w.append(el('h2', '', n)); const g = el('div', 'lv');
-      for (const l of data.levels.filter(x => x.kind === k).sort((a, b) => a.id < b.id ? -1 : 1)) { const x = st[l.id], b = el('button', x.open ? 'open' : ''); b.disabled = !x.open; if (x.passed) b.classList.add('pass'); if (next && next.id === l.id) b.classList.add('next'); b.append(el('b', '', l.name), el('span', '', x.open ? (x.passed ? '★'.repeat(x.stars) + '☆'.repeat(3 - x.stars) : `${x.seen} / ${x.total} 個`) : '未解鎖')); b.onclick = () => start(l.id); g.append(b); }
-      w.append(g);
-    }
-    w.append(el('h2', '', '我的武器')); const gs = el('div', 'guns');
-    C.GUNS.forEach((q, i) => { const b = el('button', S.gun === i ? 'sel' : ''); b.disabled = stars < q.s; const c = el('i'); c.style.background = `linear-gradient(90deg,${q.a},${q.b})`; b.append(c, stars < q.s ? `${q.s} 顆星解鎖` : q.n); b.onclick = () => { S.gun = i; S.save('gun'); home(); }; gs.append(b); }); w.append(gs);
-    const r = el('div', 'row'); r.append(btn(S.mute ? '打開音效' : '關掉音效', 'btn', () => { S.mute = !S.mute; S.save('mute'); home(); })); w.append(r);
-    if (/Line\//i.test(navigator.userAgent)) w.prepend(el('p', '', '請點右上角選單，改用 Safari 或 Chrome 開啟，才聽得到發音。'));
+    const from = !$('#play').hidden; K.quit(); ui = {}; A.hush(); $('#alert').replaceChildren(); $('#note').replaceChildren(); if (S.touched.length) S.save('prog'); $('#play').hidden = true; $('#panel').hidden = true; $('#modal').hidden = true; const h = $('#home'); h.hidden = false; h.replaceChildren(); const w = el('div', 'lob'); h.append(w); document.body.classList.toggle('calm', !!S.calm); if (from) wipe();
+    const s = set(), sv = K.saved(), top = el('div', 'top'), t = el('h1'), pill = (n, x, a) => { const d = el('div', 'pill'); d.append(I(n), x); d.setAttribute('aria-label', a); return d; }; let hold; t.append('英文', el('em', '', '特務'));
+    t.onpointerdown = () => { clearTimeout(hold); hold = setTimeout(() => EAT.open(home), 3000); }; t.onpointerup = t.onpointerleave = t.onpointercancel = () => clearTimeout(hold); t.oncontextmenu = e => e.preventDefault(); const gear = btn('', 'sq', settings); gear.append(I('gear')); gear.setAttribute('aria-label', '設定');
+    top.append(t, pill('star', s.hard ? '挑戰難度' : `第 ${level()} 級`, '難度'), pill('key', String(S.keysLeft()), `${S.keysLeft()} 把鑰匙`), gear); const road = el('section', 'road board'), ol = el('ol'), waves = sv ? sv.waves : s.waves, at = sv ? sv.i : 0; road.append(el('p', 'lead', sv ? '任務進行中' : '這場任務'), ol);
+    for (let i = 0; i <= waves; i++) { const big = i === waves, id = big ? 'gorbo' : L.BOSSES[i % 3], li = el('li', (big ? 'big' : '') + (i < at ? ' done' : i === at ? ' now' : '')), p = el('span'), n = el('div', '', big ? '大 boss' : `第 ${i + 1} 波`); p.append(bossShot(id, 56, 52)); if (i < at) p.append(I('check')); n.append(el('small', '', EAC.INFO[id].s)); li.append(p, n); ol.append(li); }
+    const stage = btn('', 'stage', () => { A.unlock(); if (V && V.name === '3D' && V.poke) V.poke(); A.pop(); }); stage.setAttribute('aria-label', '和特務打招呼'); if (V && V.name !== '3D') stage.append(P.pic(230, 260, c => { c.translate(100, 240); c.scale(2.7, 2.7); P.agent(c, 0, false, 1, P.SKINS[S.skin]); }));
+    const side = el('section', 'side board'); if (s.hard) topics(side); else words1(side); if (!S.ready) side.append(el('p', 'dim', '進度存在這台裝置。')); if (S.noSave) side.append(el('p', 'warn', '這個瀏覽器現在不能存檔，關掉後進度會不見。請不要用無痕視窗。')); if (/Line\//i.test(navigator.userAgent)) side.prepend(el('p', 'warn', '請點右上角選單，改用 Safari 或 Chrome 開啟，才聽得到發音。'));
+    const nav = el('nav', 'nav'); nav.append(ib('help', '怎麼玩', '', () => { A.unlock(); K.tutorial(home); }), ib('blaster', '換武器', '', skins), ib('cards', '能力圖鑑', '', skills), ib('duo', '搭檔模式', '', () => EAP.host()));
+    const go = btn(sv ? '繼續任務' : '開始任務', 'go', () => { A.unlock(); sv ? K.resume() : K.start(); }); go.append(el('small', '', sv ? `從${sv.ck && sv.ck.boss ? EAC.INFO[K.bossOf(sv)].n : K.waveName(sv)}繼續` : '打倒變形王 Gorbo，拿到 1 把鑰匙')); w.append(top, road, stage, side, nav, go); place();
   }
-  const rounds = () => S.rounds.length;
-  function modal(fill, wide) { const m = $('#modal'); m.replaceChildren(); const c = el('div', 'card' + (wide ? ' wide' : '')); m.append(c); m.hidden = false; m.scrollTop = 0; fill(c); const f = c.querySelector('.main'); f && f.focus({ preventScroll: true }); }
-  const closeModal = () => { $('#modal').hidden = true; };
+  function words1(w) { const s = set(), open = L.openWords(words, s, level()), done = open.filter(x => L.learned(S.prog[x.en])).length, bar = el('div', 'meter'), i = el('i'), goal = el('u'); i.style.width = Math.min(100, done / Math.max(1, open.length) * 100) + '%'; goal.style.left = '80%'; bar.append(i, goal); w.append(el('p', 'lead', `學會的字 ${done} / ${open.length}`), bar, el('p', 'dim', '一個字在 3 個不同的日子都用對，才算學會。')); }
+  let spot = null; const place = () => { const q = $('.stage'), r = q && q.getBoundingClientRect(); spot = r && r.height ? { x: r.left + r.width / 2, y: r.top + r.height / 2, s: Math.max(.4, Math.min(1.3, 1.5 * r.height / innerHeight, 1.9 * r.width / innerHeight)) } : null; }; $('#home').onscroll = () => place();
+  function settings() {
+    const tog = (n, t, on, f) => { const b = ib(n, t, 'tog' + (on ? ' on' : ''), () => { f(!on); $('#home').hidden || home(); settings(); }); b.append(el('i', 'sw')); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(on)); return b; }, r = el('div', 'row');
+    modal(c => { c.append(el('h2', '', '設定'), tog(S.mute ? 'mute' : 'speaker', '音效', !S.mute, v => { S.mute = !v; S.save('mute'); }), tog('note', '音樂', S.music, v => { S.music = v; S.save('music'); }), tog('shake', '減少動態和震動', S.calm, v => { S.calm = v; S.save('calm'); })); if (set().view === '3D' && EAV3Ok()) c.append(tog('cube', '3D 畫面', !S.get('view2D', false), v => { S.set('view2D', !v); useView(); })); if (K.saved()) r.append(btn('重新開始一場', 'btn', () => modal(c => { const q = el('div', 'row'); q.append(btn('接著玩', 'btn main', home), btn('重新開始', 'btn warn', () => { A.unlock(); K.start(); })); c.append(el('h2', '', '重新開始一場？'), el('p', '', '這場任務會從第 1 波重來。學習進度和鑰匙都不會少。'), q); }))); r.prepend(btn('回總部', 'btn main', home)); c.append(r); }, false, 'set');
+  }
+  // 每個題型的熟練度；點一下看規則
+  function topics(w) { const a = EAQ.summary(S.gram, set().skip), g = el('div', 'topics'); w.append(el('p', 'lead', `熟練的題型 ${a.filter(x => x.state === '熟練').length} / ${a.length}`), g); a.forEach(x => { const b = btn('', 'topic ' + ({ 弱點: 'weak', 熟練: 'top', 練習中: 'mid' }[x.state] || ''), () => modal(c => c.append(el('h2', '', x.zh), el('p', 'how', x.use), el('p', '', '規則：' + x.form), el('p', 'dim', x.n ? `答過 ${x.n} 題，最近答對 ${x.rate}%，難度 ${x.lv} / 3` : '還沒考過'), btn('回總部', 'btn main', home)))); b.append(el('b', '', x.zh), el('span', '', x.state + (x.rate == null ? '' : ` ${x.rate}%`))); g.append(b); }); w.append(el('p', 'dim', '最近 10 題以上、答對 8 成就算熟練。')); }
+  function review(c, a, t) { if (!a || !a.length) return; c.append(el('h3', '', t)); a.forEach(x => { const d = el('div', 'fixed'); if (x.topic) d.append(el('em', '', x.topic)); d.append(el('p', 'no', '✗ ' + x.you), btn('✓ ' + x.right, 'yes', () => say(x.right)), el('p', 'dim', x.why)); c.append(d); }); }
+  function modal(fill, wide, kind = '') { const m = $('#modal'); m.replaceChildren(); const c = el('div', 'card' + (wide ? ' wide' : '') + ' ' + kind); m.append(c); m.hidden = false; m.scrollTop = 0; fill(c); c.querySelectorAll(':scope>.btn.main').forEach(b => { const r = el('div', 'row'); b.replaceWith(r); r.append(b); }); const f = c.querySelector('.main'); f && f.focus({ preventScroll: true }); } const close = () => { $('#modal').hidden = true; };
+  function skins() { modal(c => { c.append(el('h2', '', '泡泡槍外觀'), el('p', '', `你有 ${S.keysLeft()} 把鑰匙。外觀不會影響強弱。`)); const w = el('div', 'grid'); P.SKINS.forEach((k, i) => { const own = S.owned.includes(i), b = btn('', 'tile' + (S.skin === i ? ' sel' : ''), () => { if (!own) { S.owned.push(i); A.win(); } S.skin = i; S.save('owned', 'skin'); skins(); }); b.disabled = !own && S.keysLeft() < k.cost; const u = el('span', '', S.skin === i ? '使用中' : own ? '換上' : ` ${k.cost}`); if (!own) u.prepend(I('key')); b.append(shot('gun', i, 130, 86, () => P.pic(130, 86, c => { c.translate(36, 46); c.scale(2.2, 2.2); P.gun(c, k, 1); })), el('b', '', k.n), u); w.append(b); }); c.append(w, btn('回總部', 'btn main', home)); }, true); }
+  const dots = n => { const e = el('em'); for (let i = 0; i < L.LEARN; i++) e.append(I(i < n ? 'star' : 'star0')); if (n >= L.LEARN) e.append('已點亮'); return e; };
+  function skills() { modal(c => { c.append(el('h2', '', '能力圖鑑'), el('p', '', '在 3 個不同的日子，不用提示、第一次就用對，卡片就會亮起來。')); const w = el('div', 'grid cards'); L.CARDS.forEach(k => { const d = (S.skills[k.id] || []).length, on = d >= L.LEARN, b = btn('', 'tile skill' + (on ? ' on' : ''), () => say(k.en)); b.dataset.id = k.id; b.append(el('b', '', k.en), el('span', '', k.zh), dots(d)); w.append(b); }); c.append(w, btn('回總部', 'btn main', home)); }, true); }
 
-  // ---------- 開始一回合 ----------
-  function start(id) {
-    A.unlock(); set = S.settingsNow();
-    if (!heard && set.listen) { heard = true; return modal(c => { c.append(el('h2', '', '先試一下聲音'), el('p', '', '按下面的按鈕，會念一個英文字。')); const r = el('div', 'row'), test = btn('播放 hello', 'btn main', () => { A.say('hello', ok => { r.replaceChildren(btn('聽得到', 'btn main', () => { A.setOk(true); start(id); }), btn('聽不到', 'btn', () => { A.setOk(false); start(id); }), btn('再播一次', 'btn', () => A.say('hello'))); if (!ok) A.setOk(null); }); }); r.append(test); c.append(r); }); }
-    const pick = L.pickRound(id, items, S.prog, today(), set, Math.random); if (!pick.list.length) return home();
-    const waves = L.buildWaves(pick.list, items, S.prog, set, id, Math.random, A.speech);
-    G = { id, level: data.levels.find(l => l.id === id), list: pick.list, waves, w: -1, qs: [], done: 0, total: waves.reduce((a, x) => a + x.length, 0) + (set.waves >= 3 ? 3 : 0), first: 0, asked: 0, score: 0, combo: 0, shield: 5, broke: false, breaks: 0, events: [], hist: [], k: 1, wrong: new Set(), ms: [], again: {}, t0: Date.now(), rid: S.uid(), state: 'brief', fast: 0, heat: 0, spells: null };
-    const lv = data.levels.find(l => l.id === id), diff = set.levels[id + ':d'] || set.difficulty; G.diff = Math.max(1, Math.min(5, +diff || 2)); G.name = lv ? lv.name : '無限複習';
-    closeModal(); $('#home').hidden = true; $('#play').hidden = false; C.gunOn = true; hud(); $('#prompt').replaceChildren(); $('#field').replaceChildren(); $('#tiles').hidden = true; $('#note').replaceChildren();
-    if (pick.fresh.length) brief(pick.fresh); else nextWave();
-  }
-  function brief(list) {
-    modal(c => {
-      c.append(el('h2', '', '裝彈：新字'), el('p', '', '點一下聽發音，念出來，再出發。')); const w = el('div', 'words');
-      list.forEach(it => { const b = el('button'), l = el('span'); l.append(el('b', '', it.kind === 'verb' ? `${it.base} → ${it.en}` : it.en)); b.append(l, el('span', '', it.kind === 'verb' ? `${it.zh}・${L.FNAME[it.form]}` : it.zh)); b.onclick = () => A.say(it.en); w.append(b); }); c.append(w);
-      const r = el('div', 'row'); r.append(btn('出發', 'btn main', () => { closeModal(); nextWave(); }), btn('回地圖', 'btn', home)); c.append(r);
-    });
-  }
-  function nextWave() {
-    G.w++; if (G.w > 0) { G.shield = Math.min(5, G.shield + 1); hud(); }
-    if (G.w < G.waves.length) { G.qs = G.waves[G.w].map(x => ({ ...x })); return banner(`第 ${G.w + 1} 波`, next); }
-    if (set.waves >= 3 && !G.spells) {
-      const c = L.shuffle(G.list.filter(L.canSpell), Math.random), bad = c.filter(i => G.wrong.has(i.id)); G.spells = [...new Set([...bad, ...c])].slice(0, 3); G.total += G.spells.length - 3; G.bossN = G.spells.length;
-      if (G.spells.length) { C.boss = { x: C.W / 2, y: C.H * .44, s: Math.min(C.W, C.H) * .13, k: G.done, hp: 1, hurt: 0 }; layBoss(); return banner('魔王來了！射字母拼出單字', nextSpell); }
-    }
-    finish();
-  }
-  const layBoss = () => { if (!C.boss) return; const wide = C.H < 480; C.boss.x = C.W * (wide ? .5 : .5); C.boss.y = wide ? C.H * .52 : C.H * .42; C.boss.s = Math.min(C.W * .17, C.H * (wide ? .11 : .125)); };
-  function banner(t, f) { G.state = 'banner'; note(t); $('#prompt').style.visibility = 'hidden'; after(1.3, () => { note(); $('#prompt').style.visibility = ''; f(); }); }
-  function note(t, cls, sub) { const n = $('#note'); n.replaceChildren(); if (t) { const d = el('div'); d.append(el('div', cls || '', t)); if (sub) d.append(el('div', '', sub)); n.append(d); } }
-  function hud() { const s = $('#shield'); s.replaceChildren(...[0, 1, 2, 3, 4].map(i => el('i', i < G.shield ? '' : 'off'))); s.setAttribute('aria-label', `護盾 ${G.shield}`); const p = el('i'); p.style.width = Math.min(100, G.done / Math.max(1, G.total) * 100) + '%'; $('#prog').replaceChildren(p); $('#score').textContent = G.score; }
+  const HOW = { 1: '路人的話只說一半。看懂缺什麼，再選問句。', 2: '先看圖認字。字熟了以後，改用字卡排句子。', 3: '新玩法：把片語排成一句話，再把整句話排好。', 4: '新玩法：把字卡放進句子裡。小心，會有多出來的卡。', 5: '新玩法：自己排出完整的句子，寫著「打字」的卡要自己打出來。' };
 
-  // ---------- 一般題 ----------
-  function sentence(text, fill, mark) { const d = el('div', 'en'); text.split(/(\{[^}]*\}|___)/).forEach(p => { if (p === '___') d.append(el('span', 'blank', fill || '\u00a0')); else if (p[0] === '{') d.append(mark ? el('em', '', p.slice(1, -1)) : p.slice(1, -1)); else d.append(p); }); return d; }
-  function prompt(q, reveal) {
-    const p = $('#prompt'); p.replaceChildren();
-    if (q.type === 'zh2en') p.append(el('div', 'big', q.zh));
-    else if (q.type === 'listen') { p.append(btn('🔊 再聽一次', 'hear', () => A.say(q.say))); p.append(el('div', 'sub', reveal ? `${q.answer} ＝ ${q.zh}` : '聽到什麼字，就射什麼字')); }
-    else if (q.type === 'cloze') p.append(sentence(q.text, reveal && q.answer), el('div', 'sub', q.zh));
-    else if (q.type === 'morph') { p.append(el('div', 'big', `${q.base} → ${reveal ? q.answer : L.FHINT[q.form]}`), el('div', 'sub', `${q.zh}・${L.FNAME[q.form]}`)); }
-    else if (q.type === 'clue') p.append(sentence(q.text, reveal && q.answer, q.markClue || reveal), el('div', 'sub', `（${q.base} ${q.zh}）`));
+  // ---------- 規則層送來的事件 ----------
+  let noteT, alertT;
+  // 手機：短訊放在題目上方或線索框下面，不蓋住正在讀的英文
+  const clear = n => { if (Math.min(innerWidth, innerHeight) >= 600) { n.style.top = ''; return; } const p = $('#panel'), h = n.offsetHeight || 44; n.style.top = (p.hidden ? $('#hq').getBoundingClientRect().bottom + 8 : Math.max(4, p.offsetTop - h - 8)) + 'px'; };
+  const floats = () => { const n = $('#note'), c = $('#combo'); if (n.firstChild) clear(n); if (c.classList.contains('go2')) { if (!$('#panel').hidden && $('#panel').offsetTop < 110 && Math.min(innerWidth, innerHeight) < 600) c.classList.remove('go2'); else clear(c); } };
+  function note(t, k = '', s = 2.4) { const n = $('#note'); n.replaceChildren(el('div', k, t)); clear(n); clearTimeout(noteT); noteT = setTimeout(() => n.replaceChildren(), s * 1000 / Math.min(T.speed, 4)); }
+  function alarm(t) { const n = $('#alert'); clearTimeout(alertT); n.replaceChildren(); if (!t) return; const d = el('div'); d.append(I('alarm'), el('span', '', t)); n.append(d); alertT = setTimeout(() => n.replaceChildren(), 4000 / Math.min(T.speed, 4)); }
+  K.on((e, d) => { if (e === 'say') say(d); if (e === 'sound') A[d](); if (e === 'note') note(d.t, d.k, d.s); if (e === 'alert') alarm(d); if (e === 'card') card(d); if (e === 'screen') panel(); if (e === 'hud') hud(); if (e === 'map') EAP.map(); if (e === 'combo') combo(d); });
+  function combo(n) { const c = $('#combo'); A.combo(n); c.replaceChildren('連對 ', el('b', '', '×' + n)); clear(c); c.classList.remove('go2'); void c.offsetWidth; c.classList.add('go2'); }
+  function show() { if (!$('#home').hidden) wipe(); $('#home').hidden = true; $('#play').hidden = false; resize(); }
+  function card(d) {
+    if (!d.k) { close(); show(); return hud(); } const list = a => { const o = el('ol', 'mission'); a.forEach(t => o.append(el('li', '', t))); return o; }, row = (...b) => { const r = el('div', 'row'); r.append(...b); return r; }, lineOf = t => btn(t, 'line', () => say(t));
+    if (d.k === 'mission') return modal(c => { c.append(el('h2', '', '任務卡'), list([`看懂英文，選對問句，問 ${d.n} 個路人拿線索。`, '線索收滿，用泡泡槍抓出假扮路人的變形怪。', `撐過 ${d.m.waves} 波小 boss，打倒變形王 Gorbo。`])); if (d.m.hard) c.append(el('p', 'how', '挑戰難度：答對一題，路人才會說出線索。線索只有英文，要自己看懂。')); else if (!S.st.hist.length) c.append(el('p', 'how', HOW[d.m.lv])); c.append(row(btn('開始', 'btn main', K.begin), btn('回總部', 'btn', home))); });
+    show();
+    if (d.k === 'case') return modal(c => { c.append(el('h2', '', d.title)); if (d.fresh.length) { c.append(el('p', '', '先看看這些字，點一下聽發音：')); const w = el('div', 'grid'); d.fresh.forEach(n => { const x = K.W[n], b = btn('', 'tile', () => say(n)); b.append(P.iconPic(x.icon, 72), el('b', '', n), el('span', '', x.zh)); w.append(b); }); c.append(w); } c.append(el('p', '', '總部的情報（還不夠，要去問路人）：'), el('p', 'say', d.text), row(btn('出發', 'btn main', K.depart), hearBtn(d.text))); });
+    if (d.k === 'boss') return modal(c => { const w = el('div', 'boss'), t = el('div'); t.append(el('p', 'tag', d.big ? '大 boss' : '小 boss'), el('h2', '', d.name), el('p', 'how', d.how), el('p', '', `${d.lost ? '時間到，間諜先逃走了！' : ''}${d.hp < d.max ? '再' : ''}答對 ${d.hp} 次就能打倒牠。答錯時地上會有紅圈，趕快跑到圈外。`)); w.append(bossShot(d.id, 300, 280), t); t.append(row(btn('開打', 'btn main', K.fightGo))); c.append(w); }, false, 'vs');
+    if (d.k === 'gear') return modal(c => { c.append(el('h2', '', d.name ? `打倒${d.name}！` : '選一個裝備'), el('p', '', (d.name ? '回復 1 顆心。' : '') + '選一個特務裝備，這場任務都有效：')); const w = el('div', 'grid gear'); d.picks.forEach(x => { const b = btn('', 'tile', () => d.ok(x.id)); b.dataset.id = x.id; b.append(P.gearPic(x.id, 84), el('b', '', x.n), el('span', '', x.d), el('span', 'dim', `目前 ${x.have} / 3 層`)); w.append(b); }); c.append(w); }, true);
+    if (d.k === 'fail') return modal(c => { c.append(el('h2', '', '心用完了'), el('p', '', `沒關係，只要重來${d.name}。裝備都還在，心也補滿了。`)); if (d.why) c.append(el('p', 'how', d.why)); review(c, d.miss, '重來之前，先看剛才錯的地方'); c.append(row(btn(`再試${d.name}`, 'btn main', d.ok), btn('休息', 'btn', home))); });
+    if (d.k === 'tut') return modal(c => c.append(el('h2', '', '教學完成！'), list(['先看懂英文，再選對問句去問路人。', '線索收滿，用泡泡槍抓變形怪。忘記線索，就打開線索本。', '看到紅色橫幅，表示機器人追兵來了，快去問下一個路人。']), row(btn('我會了', 'btn main', d.ok))));
+    if (d.k === 'win') return modal(c => { const m = d.m, w = el('div', 'boss'), t = el('div'); const rs = S.rounds.filter(r => r.match === m.id), sum = k => rs.reduce((a, r) => a + (r[k] || 0), 0), acc = Math.round(sum('first') / Math.max(1, sum('asked')) * 100), n = acc >= 85 ? 3 : acc >= 65 ? 2 : 1, sr = el('div', 'stars'); for (let i = 0; i < 3; i++) { sr.append(I(i < n ? 'star' : 'star0')); if (i < n) setTimeout(() => sr.isConnected && A.star(i), 250 + i * 350); } sr.setAttribute('aria-label', `${n} 顆星`); t.append(el('h2', '', '任務成功！'), sr, el('p', 'good', '打倒變形王 Gorbo，得到 1 把鑰匙'));
+      const tl = el('div', 'tally'); [['bubble', m.cases, '抓到變形怪'], ['target', acc + '%', '第一次就答對'], ['star', m.best || 0, '最長連對'], ['key', '+1', '鑰匙']].forEach(([i, v, x]) => { const q = el('div'); q.append(I(i), el('b', '', String(v)), x); tl.append(q); }); if (!calm()) { const bt = el('div', 'bits'); for (let i = 0; i < 42; i++) { const q = el('i'); q.style.cssText = `left:${(i * 37) % 100}%;background:${['#ffc93c', '#3ddbb0', '#ff5d6c', '#58b7ff', '#fff'][i % 5]};animation-delay:${(i * 13 % 20) / 10}s`; bt.append(q); } $('#modal').append(bt); setTimeout(() => bt.remove(), 5600); } if (m.up) t.append(el('p', 'good', `升級！下一場是第 ${m.up} 級`), el('p', 'how', HOW[m.up])); w.append(bossShot('gorbo', 220, 200), t); c.append(w, tl, row(btn('再來一場', 'btn main', () => K.start(m.mode)), btn('換武器', 'btn', skins), btn('回總部', 'btn', home)));
+      const sk = L.CARDS.filter(k => m.sk.includes(k.id)); if (sk.length) { c.append(el('h3', '', '這場練到的能力卡')); const q = el('div', 'grid cards'); sk.forEach(k => { const n = (S.skills[k.id] || []).length, x = el('div', 'tile skill' + (n >= L.LEARN ? ' on' : '')); x.append(el('b', '', k.en), el('span', '', k.zh), dots(n)); q.append(x); }); c.append(q); }
+      review(c, m.miss, '這場答錯的題目，點綠色句子再聽');
+      if (m.said.length) { c.append(el('h3', '', '這場你完成的句子，點一下再聽')); m.said.forEach(t => c.append(lineOf(t))); } }, true, 'won');
   }
-  function next() {
-    if (!G) return; if (!G.qs.length) return nextWave();
-    const x = G.qs.shift(); G.cur = x; const pr = S.prog[x.it.id], n = phone() ? 3 : L.OPTS[G.diff - 1];
-    let type = x.type; if (type === 'listen' && !A.speech) { type = 'zh2en'; x.fb = true; }
-    const q = G.q = L.makeQ(x.it, type, n, items, pr ? pr.box : 0, Math.random); q.fb = !!x.fb; q.tries = 0; G.state = 'think'; C.foes = []; $('#field').replaceChildren(); note(); prompt(q);
-    if (type === 'listen') A.say(q.say, ok => { if (!ok && G && G.q === q && q.tries === 0) { q.type = 'zh2en'; q.fb = true; prompt(q); } });
-    after(1.2, spawn);
+  function book() {
+    const g = K.G; if (!g || g.b || !['play', 'panel'].includes(g.state) || !K.pause(true)) return; g.m.book = true; hud(); modal(c => { c.append(el('h2', '', '線索本'), el('p', '', '點一句就能再聽一次。')); const add = (t, f) => { const b = btn('', 'line', () => say(t)); if (f) { b.append(f.txt || g.lv > 1 ? I(f.k) : P.factPic(f, 80, 62)); } b.append(t); c.append(b); };
+      c.append(el('h3', '', '總部的情報')); add(g.clue); c.append(el('h3', '', '路人給的線索')); g.notes.forEach(f => add(f.txt || L.text(L.cardsOf(f, 'spy')), f)); if (K.rem()) c.append(el('p', 'dim', `還要再問 ${K.rem()} 個路人。`)); if (g.m.hard) { const ws = L.uniq([g.R.clue, ...g.notes].flatMap(f => L.keyWords(f.k === 'clue' ? { k: 'order', words: [f.type, f.color, f.item].filter(Boolean) } : f))).filter(w => K.W[w]), z = btn('看單字（這次抓人不算對）', 'btn', () => { g.R.zh = true; z.replaceWith(el('p', 'how', ws.map(w => `${w}＝${K.W[w].zh}`).join('　'))); }); c.append(z); } c.append(btn('回到任務', 'btn main', () => { close(); K.pause(false); })); }, false, 'book');
   }
-  function slots(n) {
-    const W = C.W, H = C.H, top = $('#prompt').getBoundingClientRect().bottom, small = phone(), big = !small && H >= 700, fw = big ? Math.min(230, Math.max(180, W / 5 - 6)) : small ? 148 : 172, fh = H < 480 ? 104 : big ? 210 : small ? 122 : 140, floor = H - Math.min(110, H * .2), out = [];
-    const perRow = Math.max(1, Math.floor((W - 8) / fw)), rows = Math.ceil(n / perRow);
-    for (let i = 0; i < n; i++) { const r = Math.floor(i / perRow), inRow = r < rows - 1 ? perRow : n - perRow * (rows - 1), cI = i - r * perRow, cw = Math.min(W / inRow, fw * 1.6), x = W / 2 + (cI - (inRow - 1) / 2) * cw, y0 = top + 8 + r * (fh + 6), room = Math.max(0, floor - (top + 8 + rows * (fh + 6))); out.push({ x, y0, y1: y0 + room, w: fw, h: fh }); }
-    return out;
-  }
-  function spawn() {
-    const q = G.q, sl = slots(q.options.length), f = $('#field'); G.state = 'aim'; G.lock = .4; G.age = 0; G.fall = L.FALL[G.diff - 1] / G.k; G.shown = performance.now();
-    C.foes = q.options.map((o, i) => { const b = el('button', 'foe lock' + (phone() ? ' sm' : C.H >= 700 ? ' lg' : '') + (o.length > 10 ? ' long' : '')); b.append(el('span', '', o), el('small', '', i + 1)); b.dataset.o = o; b.style.width = sl[i].w + 'px'; b.setAttribute('aria-label', o); const foe = { o, b, k: (G.done * 3 + i) % 5, s: 34, hurt: 0, sl: sl[i], x: 0, y: 0 }; b.onpointerdown = e => { e.stopPropagation(); e.preventDefault(); shoot(foe); }; b.onclick = e => { if (e.detail === 0) shoot(foe); }; f.append(b); return foe; }); place(0);
-  }
-  function place(dt) { const p = Math.min(1, G.age / G.fall); C.foes.forEach((f, i) => { const s = f.sl; f.y = s.y0 + (s.y1 - s.y0) * p; f.s = s.h * (.23 + .08 * p); const bob = Math.sin(performance.now() / 420 + i) * 3; f.b.style.transform = `translate(${s.x - s.w / 2}px,${f.y}px)`; f.x = s.x; const y = f.y; f.cy = y; f.drawY = y + f.s * 1.15 + bob; }); C.foes.forEach(f => { f.y = f.drawY; }); }
-  function record(q, ok, chosen, ms) {
-    const id = q.itemId, b0 = (S.prog[id] || {}).box || 0; if (q.tries === 0) S.prog[id] = L.review(S.prog[id], ok, q.type, q.fb, today());
-    G.events.push({ id: S.uid(), rid: G.rid, at: new Date().toISOString(), item: id, q: q.type, ans: q.answer, ch: chosen, ok, att: q.tries + 1, ms: Math.round(ms), b0, b1: S.prog[id].box, fb: !!q.fb });
-    S.set('live', { rid: G.rid, level: G.id, t0: G.t0, events: G.events }); S.save('prog');
-    if (q.tries === 0 && !G.cur.re) { G.asked++; if (ok) G.first++; G.ms.push(ms); }
-    if (q.tries === 0) { G.hist.push(ok); if (set.auto) G.k = L.adapt(G.hist, G.k); if (!ok) G.wrong.add(id); }
-  }
-  function lose() { G.shield--; C.hurt(); if (G.shield <= 0) { G.broke = true; G.breaks++; return true; } hud(); return false; }
-  const rebuild = f => { G.state = 'hold'; hud(); note('護盾重新充電中…', 'bad', '5 秒後回來，慢慢看清楚再開火'); after(5, () => { G.shield = 3; hud(); note(); f(); }); };
-  function shoot(foe) {
-    if (!G || G.paused || !['aim', 'must'].includes(G.state) || G.lock > 0) return; if (G.heat > 0) return A.dry();
-    const q = G.q, ok = foe.o === q.answer, ms = performance.now() - G.shown; C.fire(foe.x, foe.y); A.shot(); foe.hurt = .15;
-    if (G.state === 'must') { if (ok) { kill(foe); G.state = 'done'; note(); after(.7, wrapUp); } return; }
-    record(q, ok, foe.o, ms);
-    if (ok) { G.fast = 0; if (q.tries === 0) { G.combo++; G.score += 100 + Math.min(50, G.combo * 10 - 10); } else G.score += 40; kill(foe); C.foes.forEach(f => f.b.remove()); G.state = 'done'; prompt(q, true); A.say(q.say); note(q.tries === 0 && G.combo >= 3 ? `連擊 ×${G.combo}` : '', 'good'); hud(); return after(q.type === 'clue' || q.type === 'cloze' ? 1.5 : 1.1, wrapUp); }
-    A.bad(); G.combo = 0; G.heat = 1; q.tries++; G.fast = ms < 800 ? G.fast + 1 : 0; const dead = lose();
-    foe.b.remove(); C.foes = C.foes.filter(f => f !== foe);
-    const cont = () => { if (G.fast >= 3) { G.fast = 0; G.state = 'hold'; note('先看題目，再開火', 'bad'); return after(3, () => { note(); resume(); }); } resume(); };
-    const resume = () => { if (q.tries >= 2) return must(); G.state = 'aim'; G.shown = performance.now(); };
-    if (dead) return rebuild(cont);
-    G.state = 'hold'; const other = Object.values(items).find(i => i.kind === 'word' && i.en === foe.o);
-    note(q.tries >= 2 ? `你射到 ${foe.o}` : `你射到 ${foe.o}${other && q.base == null ? ' ＝ ' + other.zh : ''}`, 'bad', q.tries >= 2 ? '' : (q.base ? q.rule.split('：')[0] : '再找一次')); after(1.5, () => { note(); cont(); });
-  }
-  function must() { G.state = 'must'; G.lock = .3; prompt(G.q, true); A.say(G.q.say); note(G.q.rule, 'good', `射中 ${G.q.answer} 繼續`); C.foes.forEach(f => { if (f.o === G.q.answer) f.b.classList.add('key'); else f.b.remove(); }); C.foes = C.foes.filter(f => f.o === G.q.answer); requeue(); }
-  function requeue() { const x = G.cur, id = x.it.id; if ((G.again[id] || 0) >= 2) return; G.again[id] = (G.again[id] || 0) + 1; G.qs.splice(Math.min(3, G.qs.length), 0, { it: x.it, type: x.type, re: true }); }
-  function kill(foe) { C.burst(foe.x, foe.y, foe.k); A.boom(); foe.b.remove(); C.foes = C.foes.filter(f => f !== foe); }
-  function wrapUp() { if (!G) return; if (G.q.tries === 1 && G.state === 'done') requeue(); if (!G.cur.re) G.done++; C.foes = []; $('#field').replaceChildren(); hud(); next(); }
-  function timeout() { const q = G.q; record(q, false, '__timeout', G.fall * 1000); A.bad(); G.combo = 0; q.tries = 2; if (lose()) rebuild(must); else must(); }
+  function pause() { if (!K.pause(true)) return; A.hush(); const m = K.G.m; modal(c => { c.append(el('h2', '', '暫停')); if (!m.tut) c.append(el('p', '', `現在離開，下次可以從${K.G.b ? EAC.INFO[K.bossOf(m)].n : K.waveName(m)}繼續。`)); const r = el('div', 'row'); r.append(btn('繼續', 'btn main', () => { close(); K.pause(false); }), btn(S.music ? '關掉音樂' : '打開音樂', 'btn', e => { S.music = !S.music; S.save('music'); e.currentTarget.textContent = S.music ? '關掉音樂' : '打開音樂'; }), btn(V.name === '3D' ? '改用 2D 畫面' : '改用 3D 畫面', 'btn', () => { S.set('view2D', V.name === '3D'); useView(V.name === '3D' ? '2D' : '3D'); close(); K.pause(false); }), btn('離開任務', 'btn', home)); c.append(r); }); }
 
-  // ---------- 魔王：拼字 ----------
-  function nextSpell() {
-    if (!G) return; const it = G.spells.shift(); if (!it) { C.boss = null; $('#tiles').hidden = true; return finish(); }
-    G.cur = { it }; const q = G.q = L.makeSpell(it, Math.random); q.tries = 0; q.bad = 0; q.got = 0; G.state = 'spell'; G.shown = performance.now(); note(); drawSpell(); const t = $('#tiles'); t.hidden = false; t.className = C.H < 480 && C.W >= 600 ? 'wide' : ''; t.replaceChildren(...q.tiles.map(ch => { const b = el('button', '', ch); b.onpointerdown = e => { e.stopPropagation(); e.preventDefault(); letter(b, ch); }; b.onclick = e => { if (e.detail === 0) letter(b, ch); }; return b; })); A.say(q.say);
+  // ---------- 上方資訊 ----------
+  function hud() {
+    const g = K.G; if (!g) return; $('#play').classList.toggle('ans', g.state === 'panel'); const m = g.m, h = $('#hearts'), key = [m.hearts, m.max, g.shield].join(); if (h.dataset.k !== key) { if (+(h.dataset.k || '0').split(',')[0] > m.hearts && h.dataset.m === m.id) { h.classList.remove('hit'); void h.offsetWidth; h.classList.add('hit'); } h.dataset.k = key; h.dataset.m = m.id; h.replaceChildren(...Array.from({ length: Math.max(m.max, m.hearts) }, (_, i) => I(i < m.hearts ? 'heart' : 'heart0')), ...Array.from({ length: g.shield || 0 }, () => I('shield'))); } h.setAttribute('aria-label', `${m.hearts} 顆心`);
+    $('#wname').textContent = m.tut ? '教學' : g.b ? EAC.INFO[g.b.id].n : K.waveName(m); const job = K.goal(); $('#job').replaceChildren(...job ? [I('target'), ' ' + job] : []); $('#clue').textContent = g.clue; $('#hq').style.visibility = K.goal() || g.clue ? '' : 'hidden'; $('#hearClue').hidden = !g.clue; $('#bBook').hidden = !!g.b;
+    const sl = $('#slots'), had = sl.querySelectorAll('.full').length; sl.replaceChildren(); if (!g.b) { g.notes.forEach((f, i) => { const d = el('div', 'cs full' + (i >= had ? ' new' : '')); d.append(f.txt || g.lv > 1 ? I(f.k) : P.factPic(f, 48, 38)); sl.append(d); }); for (let i = 0; i < K.rem(); i++) sl.append(el('div', 'cs', '?')); }
+    const a = $('#aim'), free = g.state === 'play' || g.state === 'shot'; a.hidden = !!g.b || g.state !== 'play'; a.className = g.ammo && g.lock != null ? 'on' + (m.tut ? ' glow' : '') : 'off'; a.replaceChildren(I('bubble'), !g.ammo ? `再問 ${K.rem()} 個路人` : g.lock == null ? '先點一個人' : '發射泡泡'); $('#stick').hidden = !(touch && (free || g.b && g.b.hits)); if ($('#stick').hidden) stickOff(); floats();
   }
-  function drawSpell() { const q = G.q, p = $('#prompt'); p.replaceChildren(); const s = el('div', 'slots'); q.answer.split('').forEach((ch, i) => { const h = q.hide.indexOf(i); s.append(el('i', h < 0 ? '' : h < q.got ? 'f' : 'h', h < 0 || h < q.got ? ch : '\u00a0')); }); p.append(s, el('div', 'sub', q.base ? `${q.base} ${q.zh} → ${L.FNAME[q.form]}` : q.zh)); }
-  function letter(b, ch) {
-    if (!G || G.paused || G.state !== 'spell') return; if (G.heat > 0) return A.dry(); const q = G.q, want = q.answer[q.hide[q.got]].toLowerCase(), B = C.boss;
-    if (ch !== want) { q.bad++; A.bad(); G.combo = 0; G.heat = .6; if (q.bad === 1) lose() && (G.shield = 3); hud(); if (q.bad >= 2) [...$('#tiles').children].forEach(x => x.classList.toggle('hint', !x.classList.contains('used') && x.textContent === want)); return; }
-    C.fire(B.x, B.y); A.shot(); B.hurt = .12; b.classList.add('used'); [...$('#tiles').children].forEach(x => x.classList.remove('hint')); q.got++; drawSpell(); if (q.got < q.hide.length) { if (q.bad >= 2) { const w = q.answer[q.hide[q.got]].toLowerCase(), h = [...$('#tiles').children].find(x => !x.classList.contains('used') && x.textContent === w); h && h.classList.add('hint'); } return; }
-    G.state = 'done'; const ok = q.bad === 0; record(q, ok, ok ? q.answer : '__spell', performance.now() - G.shown); G.done++; if (ok) { G.combo++; G.score += 200; } else G.score += 60; B.hp = G.spells.length / G.bossN; B.hurt = .4; C.burst(B.x, B.y, B.k, 45); A.boom(); A.say(q.say); note(ok ? '拼對了！' : q.rule, 'good'); hud(); if (!G.spells.length) { C.boss = null; A.win(); } after(1.5, nextSpell);
+  function point() { // 8 秒沒動作時，指出下一個要按的地方
+    const g = K.G, p = $('#panel'), now = $('.point'), want = g && g.m.tut && !g.paused && g.state === 'play' && g.ammo && !g.m.book ? $('#bBook') : !g || !g.late || g.m.tut || g.paused ? null : g.state === 'play' ? (!g.ammo ? null : g.lock == null ? $('#bBook') : $('#aim')) : g.state === 'panel' ? (p.querySelector('.btn.main:not(:disabled)') || p.querySelector('.tray,.opts,.asks')) : g.state === 'boss' && !g.b.hits ? $('#hearClue') : null;
+    if (now !== want) { now && now.classList.remove('point'); want && want.classList.add('point'); }
   }
 
-  // ---------- 結算 ----------
-  function saveRound(status) {
-    const acc = G.asked ? Math.round(G.first / G.asked * 100) : 0, stars = status === 'done' ? L.starsOf(acc, G.broke) : 0;
-    if (status === 'done' && G.level) S.lv[G.id] = L.finishLevel(S.lv[G.id], acc, stars, L.levelItems(items, G.id).every(i => S.prog[i.id]), set.pass);
-    S.endRound({ rid: G.rid, start: new Date(G.t0).toISOString(), end: new Date().toISOString(), day: L.dayStr(today()), level: G.id, status, diff: G.diff, asked: G.asked, first: G.first, acc, stars, score: G.score, breaks: G.breaks, avgMs: G.ms.length ? Math.round(G.ms.reduce((a, b) => a + b, 0) / G.ms.length) : 0, device: /iPad|Macintosh.*Mobile/.test(navigator.userAgent) ? 'ipad' : /iPhone/.test(navigator.userAgent) ? 'iphone' : /Android/.test(navigator.userAgent) ? 'android' : 'desktop', audio: A.status() }, G.events); S.set('live', null); return { acc, stars };
+  // ---------- 答題面板：規則層換畫面時重畫 ----------
+  function panel() {
+    const g = K.G, p = $('#panel'), s = g && g.scr; if (!s || g.state !== 'panel') { if (!p.hidden) { p.hidden = true; shown = null; hud(); resize(); } ui = s ? ui : {}; return; } if (shown !== s) { shown = s; shownAt = performance.now(); } const fresh = ui.s !== s; if (fresh) { ui = uis.get(s) || { s }; uis.set(s, ui); } const was = p.hidden || !p.classList.contains('in') ? '' : ' in'; if (s.k === 'why') $('#combo').classList.remove('go2'); p.replaceChildren(); p.hidden = false; p.className = ({ talk: 'ask1', answer: 'ask1', demo: 'demo', arrange: 'work', gram: 'work', why: 'why' }[s.k] || '') + was; if (fresh) { $('#note').replaceChildren(); p.classList.remove('in'); void p.offsetWidth; p.classList.add('in'); } p.scrollTop = 0; ({ talk, answer, choose, demo, arrange, gram, why })[s.k](p, s, g); floats();
   }
-  function finish() {
-    const was = (S.lv[G.id] || {}).passed, s0 = totalStars(), { acc, stars } = saveRound('done'), g = G, now = S.lv[g.id] || {}, s1 = totalStars(); G.state = 'end'; C.gunOn = false; A.win(); const gun = C.GUNS.find(x => x.s > s0 && x.s <= s1);
-    modal(c => {
-      c.append(el('h2', '', g.level && now.passed && !was ? `過關：${g.name}` : g.name)); const st = el('div', 'stars'); for (let i = 0; i < 3; i++) st.append(el(i < stars ? 'span' : 's', '', '★')); c.append(st, el('p', '', `一次就射中 ${g.first} / ${g.asked} 題・${g.score} 分`));
-      if (g.level && !now.passed) { const left = L.levelItems(items, g.id).filter(i => !S.prog[i.id]).length; c.append(el('p', '', left ? `這關還有 ${left} 個新字，再打一次就會出現。` : `一次射中 ${set.pass}% 以上就過關。`)); }
-      if (gun) c.append(el('p', '', `解鎖新武器：${gun.n}！回地圖可以換上。`));
-      const weak = [...g.wrong].slice(0, 3).map(i => items[i]).filter(Boolean); if (weak.length) { c.append(el('p', '', '下次再打倒它們：')); const w = el('div', 'words'); weak.forEach(it => { const b = el('button'); b.append(el('b', '', it.en), el('span', '', it.kind === 'verb' ? `${it.base} 的${L.FNAME[it.form]}` : it.zh)); b.onclick = () => A.say(it.en); w.append(b); }); c.append(w); }
-      const stt = L.levelState(data.levels, items, S.prog, S.lv, set), nx = g.id === 'INF' ? null : (now.passed ? data.levels.find(l => stt[l.id].open && !stt[l.id].passed) : g.level); const r = el('div', 'row'); r.append(btn(g.id === 'INF' ? '再來一回合' : nx ? (nx.id === g.id ? '再打一次' : '下一關') : '無限複習', 'btn main', () => start(g.id === 'INF' ? 'INF' : nx ? nx.id : 'INF')), btn('休息，回地圖', 'btn', home)); c.append(r);
-    });
+  // 這一題和故事的關係
+  const why1 = (s, it) => s.id == null ? '答對就能打中牠。' : it.w ? '路人的話有一格聽不清楚。' : '路人要先確認你是特務，請解開這句暗號。';
+  // 挑戰題：選答案或打字
+  function gram(p, s, g) {
+    const t = s.task, it = t.item, q = el('p', 'say big'), gap = el('u', 'gap', s.ok ? t.answer : '？'), put = x => { if (!x) return; const i = t.hintKey ? x.indexOf(t.hintKey) : -1; if (i < 0) return q.append(x); q.append(x.slice(0, i), el('mark', '', t.hintKey), x.slice(i + t.hintKey.length)); }, pre = it.pre && EAQ.cap(it.pre), top = el('div', 'talk'), b = el('div');
+    put(pre && pre + ' '); q.append(gap); put(/^[.,?!]/.test(it.post) ? it.post : ' ' + it.post); b.append(el('p', 'dim', why1(s, it) + (t.kind === 'type' ? '' : '空格要放哪一個？')), q); if (s.id != null) top.append(face(g, s.id)); top.append(b); p.append(top);
+    if (t.kind === 'type') { const f = el('form', 'type'), i = el('input'); Object.assign(i, { type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 40, disabled: s.lock }); i.setAttribute('autocapitalize', 'off'); i.setAttribute('autocorrect', 'off'); i.setAttribute('aria-label', '打出空格的字'); f.append(el('span', '', `${t.base}（${t.size > 1 ? `要變成 ${t.size} 個字` : '要變成 1 個字'}）`), i, el('button', 'btn main', '送出')); f.onsubmit = e => { e.preventDefault(); K.gram(i.value); }; p.append(f); if (!s.lock) setTimeout(() => i.focus(), 0); }
+    else { const w = el('div', 'asks'); t.options.forEach(o => { const no = s.tried.includes(o) && o !== t.answer, b = btn(o, 'ask' + (s.ok && o === t.answer ? ' good' : no ? ' bad' : g.m.tut && o === t.answer && (!g.ni || s.att) ? ' glow' : ''), () => K.gram(o)); b.dataset.o = o; b.disabled = no || s.lock; w.append(b); }); p.append(w); }
+    p.append(hearBtn(t.say, () => { K.hint(); A.say(t.say, ok => { if (ok === false && K.G) note(t.say, '', 4); }); }, '聽答案（這題不算對）'));
   }
-  function pause() { if (!G || G.paused || ['brief', 'end'].includes(G.state)) return; G.paused = true; A.hush(); modal(c => { c.append(el('h2', '', '暫停')); const r = el('div', 'row'); r.append(btn('繼續', 'btn main', () => { closeModal(); G.paused = false; }), btn('離開這回合', 'btn', () => { if (G.events.length) saveRound('aborted'); home(); })); c.append(r); }); }
+  function why(p, s) {
+    p.append(el('h2', '', s.title + (s.topic ? `（${s.topic}）` : ''))); if (s.right) { const d = el('div', 'fixed'); d.append(el('p', 'no', '✗ ' + s.you + (/[.?!]$/.test(s.you) || !/[.?!]$/.test(s.right) ? '' : s.right.slice(-1))), btn('✓ ' + s.right, 'yes', () => say(s.right))); if (s.zh) d.append(el('p', 'zh', s.zh)); p.append(d); }
+    const u = el('ul', 'pts'); s.pts.forEach(t => u.append(el('li', '', t))); p.append(u); if (s.review) review(p, [s.review], '順便複習剛才答錯的題目'); p.append(btn('我懂了', 'btn main', K.gotIt));
+  }
+  let shown = null, shownAt = 0; $('#panel').addEventListener('click', e => { if (performance.now() - shownAt < 350 / T.speed) { e.stopPropagation(); e.preventDefault(); } }, true);
+  const uis = new WeakMap(), face = (g, id) => ui.face = ui.face || shot('face', g.R.people[id], 120, 126, () => P.facePic(g.R.people[id]));
+  function talk(p, s, g) { const top = el('div', 'talk'), b = el('div'); top.append(face(g, s.id), b); const q = el('p', 'say'), t = s.half; if (t) { const e = el('span', 'nb'); e.append(el('u', 'gap', '…'), t.tail); q.append(t.head + ' ', e); } else q.append(s.hq); const hd = el('div', 'who'), h = btn('', 'ic', () => say(t ? t.head + '...' : s.hq)); h.append(I('speaker')); h.setAttribute('aria-label', '再聽一次'); hd.append(el('p', 'dim', t ? '路人說：' : '總部說：'), h, btn('離開', 'btn small', K.leave)); b.append(hd, q); if (t) b.append(el('p', '', '話只說了一半！要問哪一句，才知道後面是什麼？')); else if (s.hint) b.append(el('p', 'keys', s.keys)); else { const z = el('p', 'keys', '看懂總部要什麼，再選問句。'); z.append(btn('看單字（這題不算對）', 'lnk', () => { K.hint(); panel(); })); b.append(z); } const w = el('div', 'asks'); s.kinds.forEach(k => { const x = btn(K.askText(k), 'ask' + (g.m.tut && k === s.need && (!g.ni || s.att) ? ' glow' : ''), () => K.ask(k)); x.dataset.k = k; x.disabled = s.tried.includes(k); w.append(x); }); p.append(top, w); }
+  function answer(p, s, g) { const top = el('div', 'talk'), b = el('div'), r = el('div', 'row'); b.append(el('p', 'dim', s.q), el('p', 'say big', s.text)); top.append(face(g, s.id), b); r.append(btn(s.hard ? '記下線索' : '回報總部', 'btn main' + (g.m.tut ? ' glow' : ''), K.report), hearBtn(s.text)); p.append(top, r); }
+  function choose(p, s, g) { p.append(el('p', 'dim', s.yn ? '總部問你：' : '哪一張圖才對？'), el('p', 'say', s.q)); const w = el('div', 'opts'); s.task.options.forEach((o, i) => { const b = btn('', 'opt' + (s.good === i ? ' good' : s.tried.includes(i) ? ' bad' : s.key === i ? ' key' : '') + (g.m.tut && s.good < 0 && L.same(o, s.task.answer) && (!g.ni || s.tried.length) ? ' glow' : ''), () => K.pick(i)); b.disabled = s.tried.includes(i) && s.good !== i; b.dataset.k = JSON.stringify(o); if (s.yn) b.append(I(o === 'yes' ? 'check' : 'cross'), el('b', '', o === 'yes' ? ' Yes.' : ' No.')); else b.append(P.factPic(o)); w.append(b); }); p.append(w, hearBtn(s.q)); }
+  function demo(p, s) { p.append(el('p', 'dim', '總部示範，記住這一句：')); if (s.zh) p.append(el('p', 'zh', s.zh)); p.append(el('p', 'say big', s.text)); const r = el('div', 'row'); r.append(btn('換我了', 'btn main', K.demoDone)); p.append(r); }
+  function arrange(p, s) {
+    const task = s.task, n = task.answer.length, re = s.re; if (!ui.val) { ui.val = Array(n).fill(null); ui.rev = s.rev || 0; ui.tiles = task.tiles.map((w, id) => ({ w, id })); ui.ty = task.typed && ui.tiles.find(x => x.w === task.typed); if (ui.ty && !s.typed) ui.ty.hide = true; } if (ui.rev !== (s.rev || 0)) { ui.rev = s.rev; ui.val = s.clear === 'all' ? Array(n).fill(null) : ui.val.map((v, i) => s.clear.includes(i + 1) ? null : v); }
+    const val = ui.val, redraw = panel, cap = (w, i) => i === 0 && !task.free ? w[0].toUpperCase() + w.slice(1) : w, tip = task.kind === 'quest' ? '照順序點字卡，排出問句。有多出來的卡' : task.gram ? `${s.id != null ? why1(s, task.item) : ''}點字卡，把空格填滿` : task.kind === 'ask' ? '照順序點字卡，排出問句' : re ? '換你了：照順序點字卡，排出一樣的句子' : { 2: '你聽到什麼？點字卡回報', 3: '照順序點字卡，排成一句話', 4: '點字卡，放進句子裡', 5: '自己排出完整的句子' }[task.fmt];
+    const h = el('div', 'tip'); if (!re && s.kind === 'report' && !task.gram) h.append(P.factPic(task.fact, 104, 84)); h.append(el('p', '', tip)); p.append(h); if (task.reply && !task.show) p.append(el('p', 'dim', '這是回答：'), el('p', 'say', task.reply)); else if (task.zh) p.append(el('p', 'zh', task.zh)); if (task.show) p.append(el('p', 'say', task.say));
+    const sl = el('div', 'slots' + (s.ok ? ' ok' : '')), slot = i => { const t = val[i], b = btn(t ? cap(t.w, task.frame && !(task.capFirst && i === 0) ? 1 : i) : '', 'slot' + (t ? ' full' : '') + (s.bad.includes(i + 1) ? ' bad' : ''), () => { if (s.lock || !t) return; val[i] = null; redraw(); }); b.setAttribute('aria-label', t ? `第 ${i + 1} 格 ${t.w}` : `第 ${i + 1} 格`); return b; };
+    if (task.frame) { let k = 0; task.frame.forEach((w, i) => sl.append(w === null ? slot(k++) : el('span', '', task.gram ? w : cap(w, i)))); } else val.forEach((_, i) => sl.append(slot(i))); if (!task.free && task.end !== '') { const e = el('span', 'nb'), z = sl.lastChild; if (z) e.append(z); e.append(task.end == null ? '.' : task.end); sl.append(e); } p.append(sl);
+    if (s.bad.length) p.append(el('p', 'err', `第 ${s.bad.join('、')} ${task.frame ? '個空格' : '格'}不對，再試一次`));
+    if (ui.typing) { const f = el('form', 'type'), inp = el('input'), x = K.W[task.typed]; Object.assign(inp, { type: 'text', autocomplete: 'off', spellcheck: false, maxLength: 12 }); inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('autocorrect', 'off'); inp.setAttribute('aria-label', '打出這個字'); f.append(P.iconPic(x.icon, 60), el('span', '', `${x.zh}（${x.len} 個字母）`), inp, el('button', 'btn main', '好了')); f.onsubmit = e => { e.preventDefault(); if (!inp.value.trim()) return; const pos = K.typed(inp.value); if (s.typed) { ui.typing = false; ui.ty.hide = false; } redraw(); if (pos.length) p.insertBefore(el('p', 'err', inp.value.trim().length === x.len ? `第 ${pos.join('、')} 個字母不對` : `要 ${x.len} 個字母，你打了 ${inp.value.trim().length} 個`), p.querySelector('.type')); }; p.append(f); setTimeout(() => inp.focus(), 0); }
+    const tr = el('div', 'tray'); ui.tiles.forEach(t => { const used = val.includes(t), b = btn(t.hide ? `打字：${K.W[t.w].zh}` : t.w, 'chip' + (used ? ' used' : '') + (t.hide ? ' key' : ''), () => { if (s.lock || used) return; if (t.hide) { ui.typing = true; return redraw(); } const i = val.indexOf(null); if (i < 0) return; val[i] = t; redraw(); }); b.dataset.w = t.w; tr.append(b); }); p.append(tr);
+    const r = el('div', 'row'), send = btn('送出', 'btn main', () => K.submit(val.map(t => t.w))); send.disabled = val.includes(null) || s.lock; if (re) r.append(btn('再看示範（不算對）', 'btn hear', K.again)); r.append(hearBtn(task.say, () => { K.hint(); if (!task.gram) setTimeout(() => K.G && K.G.scr === s && !s.lock && panel(), 0); A.say(task.say, ok => { if (ok === false && K.G) note(task.say, '', 3); }); }, task.gram || task.kind === 'ask' && !task.show ? '聽答案（這題不算對）' : s.heard && !task.show ? '再聽一次（不算對）' : undefined), send); p.append(r);
+  }
 
-  // ---------- 主迴圈與操作 ----------
-  let last = performance.now();
-  function frame(n) {
-    const dt = Math.min(.05, (n - last) / 1000) * T.speed; last = n;
-    if (G && !G.paused) { for (const j of jobs.slice()) { j.s -= dt; if (j.s <= 0) { jobs.splice(jobs.indexOf(j), 1); j.f(); if (!G) break; } } }
-    if (G && !G.paused) { if (G.heat > 0) G.heat -= dt; C.hot = G.heat; if (G.lock > 0 && (G.lock -= dt) <= 0) C.foes.forEach(f => f.b.classList.remove('lock')); if (G.state === 'aim' && C.foes.length) { G.age += dt; if (G.age >= G.fall) timeout(); } if (C.foes.length) place(dt); }
-    C.draw(Math.min(.05, dt)); requestAnimationFrame(frame);
+  // ---------- 畫面層：3D 或 2D ----------
+  let glOk = null, lost = false; const EAV3Ok = () => !lost && (glOk == null ? glOk = !!(window.EAV3 && EAV3.ok()) : glOk), views = {};
+  // iPad 切到背景時，系統可能收走 3D 畫面：先換 2D，回來再換回去
+  $('#cv3').addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; useView('2D'); }); const back3D = () => { lost = false; useView(); };
+  function useView(want) { want = want || (set().view === '2D' || S.get('view2D', false) ? '2D' : '3D'); if (want === '3D' && !EAV3Ok()) want = '2D'; if (!views[want]) { try { views[want] = want === '3D' ? EAV3.create($('#cv3')) : EAW.create($('#cv')); if (want === '3D') $('#cv3').addEventListener('webglcontextrestored', back3D); } catch (e) { glOk = false; want = '2D'; views[want] = views[want] || EAW.create($('#cv')); } } V = views[want]; $('#cv3').hidden = want !== '3D'; $('#cv').hidden = want === '3D'; Object.assign(fps, { bad: 0, low: 0, t: 0, c: 0 }); resize(); hud(); }
+  const view = () => { const g = K.G; return { rid: g.rid + g.m.cno, R: g.R, b: g.b, mark: g.mark, guide: g.guide, way: g.way, cover: g.cover > 0 && g.state === 'play', me: g.me, rival: g.rival.hide ? null : g.rival, bubble: g.bubble, gone: g.gone, lock: g.lock, asked: g.asked, fog: g.fog, ping: g.ping, ammo: g.ammo, skin: S.skin, calm: calm(), icon: set().icon, panel: g.state === 'panel', talk: g.state === 'panel' && g.scr && g.scr.id != null ? g.scr.id : null }; };
+  function resize() { EAC.tall = innerWidth < 600 && innerWidth < innerHeight * .8; place(); if (V) V.resize($('#play').hidden ? 0 : $('#top').getBoundingClientRect().bottom); floats(); }
+  // 每秒算一次格數：連續 2 秒低於 30 降畫質；最低畫質還連續 5 秒低於 24，問要不要切 2D
+  function meter(real) {
+    const g = K.G; if (!g || g.paused || document.hidden || g.state === 'brief' || g.state === 'end') { fps.t = fps.c = 0; fps.skip = 1; return; } if (fps.rid !== g.rid) Object.assign(fps, { rid: g.rid, sum: 0, n: 0 }); fps.t += real; fps.c++; if (fps.t < 1) return; const f = fps.c / fps.t; fps.t = fps.c = 0; if (fps.skip) { fps.skip = 0; return; } fps.sum += f; fps.n++; fps.all.push(Math.round(f)); if (fps.all.length > 3000) fps.all.shift(); if (V.name !== '3D') return;
+    fps.bad = f < 29 ? fps.bad + 1 : 0; if (fps.bad >= 2 && V.lower()) fps.bad = 0; fps.low = f < 24 ? fps.low + 1 : 0; if (fps.low >= 5 && V.level >= 3 && !fps.told && g.state === 'play') { fps.told = true; if (K.pause(true)) modal(c => { c.append(el('h2', '', '畫面有點慢'), el('p', '', '這台裝置跑 3D 比較吃力。改用 2D 畫面會更順，進度不會變。')); const r = el('div', 'row'), go = f => () => { if (f) { S.set('view2D', true); useView('2D'); } close(); K.pause(false); }; r.append(btn('改用 2D', 'btn main', go(1)), btn('繼續 3D', 'btn', go(0))); c.append(r); }); }
   }
-  $('#bPause').onclick = pause;
-  $('#cv').onpointerdown = e => { if (G && !G.paused && G.state === 'aim' && !(G.lock > 0)) { if (G.heat > 0) return; G.heat = .4; C.fire(e.clientX, e.clientY); A.dry(); } };
-  addEventListener('pointermove', e => { if (G && e.pointerType === 'mouse') C.aim = { x: e.clientX, y: e.clientY }; });
-  addEventListener('keydown', e => { if (e.key === 'Escape') return pause(); if (!G || G.paused || e.repeat) return; if (/^[1-5]$/.test(e.key) && C.foes[e.key - 1]) shoot(C.foes[e.key - 1]); else if (e.key === ' ') { e.preventDefault(); G.q && (G.q.type === 'listen' || G.q.type === 'spell') && A.say(G.q.say); } else if (G.state === 'spell' && /^[a-z]$/i.test(e.key)) { const b = [...$('#tiles').children].find(x => !x.classList.contains('used') && x.textContent === e.key.toLowerCase()); b ? letter(b, b.textContent) : letter(null, '?'); } });
-  addEventListener('resize', () => { C.resize(); if (G && C.foes.length) { const s = slots(C.foes.length); C.foes.forEach((f, i) => f.sl = s[i]); } layBoss(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else S.flush(); });
-  document.addEventListener('contextmenu', e => { if (G) e.preventDefault(); });
 
-  // 上次中途關掉的回合，補存成 aborted
-  const lv = S.get('live', null); if (lv && lv.events && lv.events.length) { const f = lv.events.filter(e => e.att === 1); S.endRound({ rid: lv.rid, start: new Date(lv.t0).toISOString(), end: lv.events[lv.events.length - 1].at, day: L.dayStr(L.day(lv.t0)), level: lv.level, status: 'aborted', diff: 0, asked: f.length, first: f.filter(e => e.ok).length, acc: 0, stars: 0, score: 0, breaks: 0, avgMs: 0, device: '', audio: '' }, lv.events); S.set('live', null); }
-  window.WBG = { get G() { return G; }, T, home, start, shoot: o => { const f = C.foes.find(x => x.o === o); f && shoot(f); } };
-  home(); requestAnimationFrame(frame);
-  if (S.remote) S.load().then(b => { if (b && b.data) { data = b.data; items = L.buildItems(data); } if (!G && $('#modal').hidden) home(); }); // 視窗開著（試音、老師密碼）時不重畫，免得把它關掉
+  // ---------- 操作：搖桿、方向鍵、點人 ----------
+  const keys = {}, touch = 'ontouchstart' in window || navigator.maxTouchPoints > 0, stick = { x: 0, y: 0, id: null };
+  function stickOff() { stick.x = stick.y = 0; stick.id = null; $('#knob').style.transform = ''; }
+  const sk = $('#stick'), drag = e => { const r = sk.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / (R * .72), y = (e.clientY - r.top - R) / (R * .72); const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } stick.x = x; stick.y = y; $('#knob').style.transform = `translate(${x * R * .55}px,${y * R * .55}px)`; };
+  let tap0 = null; sk.onpointerdown = e => { tap0 = { x: e.clientX, y: e.clientY, t: performance.now() }; stick.id = e.pointerId; try { sk.setPointerCapture(e.pointerId); } catch (x) { } drag(e); e.preventDefault(); }; sk.onpointermove = e => { if (e.pointerId === stick.id) drag(e); }; sk.addEventListener('pointerup', e => { if (tap0 && performance.now() - tap0.t < 220 && Math.hypot(e.clientX - tap0.x, e.clientY - tap0.y) < 9) tapCv(e, true); tap0 = null; }); sk.onpointerup = sk.onpointercancel = sk.onlostpointercapture = e => { if (e.pointerId === stick.id) stickOff(); };
+  function steer() { let x = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0) || stick.x, y = (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0) || stick.y; const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } [K.input.x, K.input.y] = V.dir(x, y); }
+  const tapCv = (e, only) => { const g = K.G; if (!g || g.paused || !['play', 'boss'].includes(g.state)) return; const q = V.pick(e.clientX, e.clientY, view()); if (q.person != null) K.tapPerson(q.person); else if (q.opt != null) K.tapOpt(q.opt); else if (q.x != null && only !== true) K.tapGround(q.x, q.y); }; $('#cv').onpointerdown = $('#cv3').onpointerdown = tapCv;
+  addEventListener('pointerdown', () => { if (K.G) K.G.idle = 0; }, true); addEventListener('click', e => { A.unlock(); if (e.target.closest && e.target.closest('button')) A.tap(); }, true); $('#bPause').append(I('pause')); $('#hearClue').append(I('speaker')); $('#bBook').prepend(I('book')); $('#aim').onclick = () => K.fire(); $('#bPause').onclick = pause; $('#bBook').onclick = book; $('#hearClue').onclick = () => K.G && say(K.G.clue);
+  const typing = e => /INPUT|SELECT|TEXTAREA/.test(e.target.tagName); addEventListener('keydown', e => { if (typing(e)) return; if (e.key === 'Escape') return pause(); if (e.key === ' ' && K.G && K.G.state === 'play' && e.target.tagName !== 'BUTTON') { e.preventDefault(); return K.fire(); } keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = true; if (K.G && /^Arrow/.test(e.key)) e.preventDefault(); }); addEventListener('keyup', e => { delete keys[e.key.length === 1 ? e.key.toLowerCase() : e.key]; }); addEventListener('blur', () => { for (const k in keys) delete keys[k]; stickOff(); });
+  addEventListener('resize', resize); document.addEventListener('visibilitychange', () => { if (document.hidden) { K.checkpoint(); if (!(K.G && K.G.fog)) pause(); } else S.flush(); }); if (window.visualViewport) { const vv = visualViewport, kb = () => { const k = vv.scale > 1.05 ? 0 : innerHeight - vv.height - vv.offsetTop, on = k > 80; document.documentElement.style.setProperty('--kb', on ? Math.round(k) + 'px' : '0px'); document.body.classList.toggle('kb', on); }; vv.addEventListener('resize', () => { kb(); resize(); }); vv.addEventListener('scroll', kb); } // 跳出鍵盤時，答題面板移到鍵盤上面
+  addEventListener('pagehide', () => K.checkpoint());
+  for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, x => x.preventDefault()); document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false }); // 好幾根手指亂按時，不要把整頁放大
+
+  // ---------- 主迴圈 ----------
+  let last = performance.now(), hits = false, badDraw = 0, saves = [], lobAt = -9;
+  // 任何地方出錯都不能讓遊戲停住：畫面壞了換 2D；規則壞了回到剛才存的地方
+  function frame(n) { requestAnimationFrame(frame); try { step(n); } catch (e) { recover(e); } }
+  function draw(dt) { try { V.draw(view(), clock, dt); badDraw = 0; } catch (e) { if (++badDraw < 15) return; badDraw = 0; if (V.name !== '3D') throw e; glOk = false; useView('2D'); note('改用 2D 畫面，進度不變'); } }
+  function recover(e) { if (!K.G) return; console.warn('已恢復：', e && e.stack || e); const now = Date.now(); saves = saves.filter(t => now - t < 60000).concat(now); try { K.quit(); } catch (x) { K.drop(); } if (saves.length > 3) { const m = S.get('mission', null); if (m) S.set('mission', Object.assign(m, { ck: null, k: null })); } home(); modal(c => c.append(el('h2', '', '遊戲剛才卡了一下'), el('p', '', '別擔心，進度都存好了，可以接著玩。'), btn('繼續任務', 'btn main', () => { close(); K.resume(); }))); }
+  addEventListener('unhandledrejection', e => { if (K.G && /js\//.test(String(e.reason && e.reason.stack))) { e.preventDefault(); recover(e.reason); } });
+  function step(n) {
+    const real = (n - last) / 1000, dt = Math.min(.1, real) * T.speed; last = n; clock += dt; if (K.G) { steer(); for (let k = Math.ceil(dt / .05), i = 0; i < k; i++) K.tick(dt / k); const g = K.G; if (g) { draw(Math.min(.1, dt)); const h = !!(g.b && g.b.hits); if (h !== hits) { hits = h; hud(); } bar(g); point(); EAP.tick(clock); } } else if (V && V.name === '3D' && spot && !$('#home').hidden && !document.hidden && clock - lobAt > (calm() ? 1 : .028) * T.speed) { const d = Math.min(.1, clock - lobAt); lobAt = clock; try { V.lobby(clock / T.speed, d, S.skin, spot.x, spot.y, spot.s); } catch (e) { if (++badDraw > 15) { badDraw = 0; glOk = false; useView('2D'); home(); } } }
+    A.music(K.G ? K.G.b ? 'boss' : 'play' : 'lobby'); A.soft(!!K.G && (!$('#panel').hidden || !$('#modal').hidden)); meter(real);
+  }
+  function bar(g) { const s = Math.ceil(g.t), b = g.b; $('#time').textContent = g.m.tut ? '' : b ? `還要 ${b.hp} 次` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('#wbar').style.width = (b ? b.hp / b.max : g.m.tut ? 1 : g.t / g.T) * 100 + '%'; $('#wave').classList.toggle('soon', !!b || s <= 30 && !g.m.tut); }
+
+  window.EAG = { panel, get G() { return K.G; }, K, T, fps, get V() { return V; }, useView, home, start: m => { A.unlock(); K.start(m); }, modal, close, view, note, el, btn, say, goalText: K.goal, words: () => K.words, W: () => K.W, level, set };
+  S.orphans().then(a => a.forEach(v => S.endRound(v.round, v.events))).catch(() => { }); // 上次中途關掉的那一波
+  useView(); home(); requestAnimationFrame(frame); const idle = () => !K.G && $('#modal').hidden;
+  // words.json 是正本；直接點兩下 index.html 時瀏覽器不讓讀，就用 js/words.js
+  if (/^http/.test(location.protocol)) fetch('words.json').then(r => r.ok ? r.json() : null).then(j => { if (Array.isArray(j) && j.length > 20 && !K.G) { words = j; K.setWords(j); if (idle()) home(); } }).catch(() => { });
+  if ('serviceWorker' in navigator && /^http/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { }); // 開過一次，之後沒網路也打得開
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  S.load().then(() => { if (S.remoteBank) K.setBank(S.remoteBank); if (!K.G) useView(); if (idle()) home(); });
 })();

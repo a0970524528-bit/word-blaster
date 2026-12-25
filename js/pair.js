@@ -1,0 +1,38 @@
+// 搭檔模式：學生端是主機，只看得到周圍；老師端看全地圖。
+// 同一台電腦用 BroadcastChannel；兩台裝置用 WebRTC 直連，試算表後端只幫忙交換一次連線資料。
+(function (g) {
+  const S = g.EAS, V = g.EAW, L = g.EA, el = (...a) => g.EAG.el(...a), btn = (...a) => g.EAG.btn(...a); let role = null, room = null, bc = null, pc = null, dc = null, live = false, sent = -1, run = 0, last = 0, onMsg = () => { };
+  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }, sleep = ms => new Promise(r => setTimeout(r, ms));
+  const send = o => { const m = JSON.stringify(o); try { bc && bc.postMessage(m); } catch (e) { } try { dc && dc.readyState === 'open' && dc.send(m); } catch (e) { } };
+  function stop() { run++; try { bc && bc.close(); } catch (e) { } try { pc && pc.close(); } catch (e) { } bc = pc = dc = null; role = room = null; live = false; }
+  function open(r, code) { stop(); role = r; room = code; last = 0; const take = m => { try { onMsg(JSON.parse(m)); } catch (e) { } }; if (g.BroadcastChannel) { bc = new BroadcastChannel('ea-pair-' + code); bc.onmessage = e => take(e.data); } return take; }
+  const wire = (d, take) => { dc = d; d.onmessage = e => take(e.data); d.onopen = () => send({ t: 'hi' }); }, gathered = async p => { for (let i = 0; i < 25 && p.iceGatheringState !== 'complete'; i++) await sleep(100); return JSON.stringify(p.localDescription); };
+  async function offer(take) { const me = run; try { pc = new RTCPeerConnection(ICE); wire(pc.createDataChannel('ea'), take); await pc.setLocalDescription(await pc.createOffer()); const d = await gathered(pc); if (me !== run) return; if (!(await S.call({ action: 'signal', room, role: 'offer', data: d })).ok) return; for (let i = 0; i < 100 && me === run && !live; i++) { await sleep(3000); if (me !== run) return; const r = await S.call({ action: 'signal', room, role: 'answer' }).catch(() => ({})); if (r.data && me === run && pc.signalingState === 'have-local-offer') { await pc.setRemoteDescription(JSON.parse(r.data)); return; } } } catch (e) { } }
+  async function reply(take, fail) { const me = run; try { let r; for (let i = 0; i < 5 && me === run && !live; i++) { r = await S.call({ action: 'signal', room, role: 'offer' }).catch(() => ({})); if (r.data) break; await sleep(2500); } if (me !== run || live) return; if (!r || !r.data) return fail('找不到這個代碼。請確認兩台都連上試算表，代碼也沒有過期（10 分鐘）。'); pc = new RTCPeerConnection(ICE); pc.ondatachannel = e => wire(e.channel, take); await pc.setRemoteDescription(JSON.parse(r.data)); await pc.setLocalDescription(await pc.createAnswer()); const d = await gathered(pc); if (me !== run) return; await S.call({ action: 'signal', room, role: 'answer', data: d }); await sleep(25000); if (me === run && !live) fail('兩台裝置連不起來，可能被網路擋住。可以改用同一台電腦開兩個視窗。'); } catch (e) { if (me === run) fail('連線失敗，請再試一次。'); } }
+
+  // ---------- 學生端 ----------
+  function host() {
+    const code = String(1000 + Math.floor(Math.random() * 9000)), take = open('student', code); onMsg = m => { const G = g.EAG.G; if (m.t === 'hi') { if (!live) { live = true; send({ t: 'hi' }); if (!G) g.EAG.start('搭檔'); } map(); } if (!G) return; if (m.t === 'ping') { G.ping = { x: +m.x || 0, y: +m.y || 0 }; clearTimeout(host.p); host.p = setTimeout(() => { if (g.EAG.G) g.EAG.G.ping = null; }, 6000); } if (m.t === 'cmd' && L.ORDERS.some(o => L.same(o, m.w))) { g.EAG.note(L.text(m.w), 'cmd', 4); g.EAG.say(L.text(m.w)); } };
+    if (S.remote && S.ready) offer(take);
+    g.EAG.modal(c => { c.append(el('h2', '', '搭檔模式'), el('p', '', '你只看得到自己的周圍，老師看得到全部。請老師在「老師模式 → 加入搭檔模式」輸入這個代碼：'), el('p', 'code', code), el('p', 'dim', S.remote && S.ready ? '老師可以用另一台裝置，也可以在這台電腦開另一個視窗。連上後會自動開始。' : '還沒連上試算表，目前只能在同一台電腦開兩個視窗。連上後會自動開始。'), btn('取消', 'btn', () => { stop(); g.EAG.home(); })); });
+  }
+  const map = () => { const G = g.EAG && g.EAG.G; if (role !== 'student' || !G) return; if (G.m.mode !== '搭檔') return stop(); send({ t: 'map', R: G.R, clue: G.clue }); };
+  const tick = t => { const G = g.EAG.G; if (role !== 'student' || !live || !G || Math.abs(t - sent) < .1) return; if (G.m.mode !== '搭檔') return stop(); sent = t; const v = g.EAG.view(); send({ t: 's', rid: G.rid, me: G.me, b: G.b && { ...G.b, said: null }, guide: v.guide, way: v.way, mark: null, cover: v.cover, rival: v.rival, bubble: G.bubble, gone: G.gone, lock: G.lock, asked: G.asked, ping: G.ping, skin: S.skin, time: Math.ceil(G.t), state: G.state, job: g.EAG.goalText(), clue: G.clue, m: { i: G.m.i, hearts: G.m.hearts }, ammo: G.ammo, tall: g.EAC.tall, said: G.m.said.slice(-3) }); };
+
+  // ---------- 老師端 ----------
+  function join(back) {
+    g.EAG.modal(c => { c.append(el('h2', '', '加入搭檔模式'), el('p', '', '輸入學生畫面上的 4 位數代碼：')); const i = el('input'), m = el('p', 'dim'); Object.assign(i, { type: 'text', inputMode: 'numeric', maxLength: 4 }); i.setAttribute('aria-label', '搭檔代碼'); const go = () => { if (!/^\d{4}$/.test(i.value)) { m.textContent = '請輸入 4 個數字。'; return; } m.textContent = '連線中，最多等 40 秒…'; connect(i.value, back, t => m.textContent = t); }; i.onkeydown = e => { if (e.key === 'Enter') go(); }; const r = el('div', 'row'); r.append(btn('連線', 'btn main', go), btn('返回', 'btn', () => { stop(); back(); })); c.append(i, m, r); });
+  }
+  function connect(code, back, fail) {
+    let R = null, st = {}, spy = false, shown = false, clue = '', T0 = performance.now(), box; const take = open('teacher', code);
+    onMsg = m => { last = Date.now(); if (m.t === 'hi' && !live) { live = true; send({ t: 'hi' }); } if (m.t === 'map') { live = true; R = m.R; clue = m.clue; st = {}; if (!shown) { shown = true; screen(); } info(); } if (m.t === 's') { st = m; info(); } };
+    send({ t: 'hi' }); setTimeout(() => { if (role === 'teacher' && !live) { if (S.remote && S.ready) reply(take, fail); else fail('在這台電腦找不到這個代碼。兩台裝置連線需要先連上升級後的試算表。'); } }, 700);
+    const info = () => { if (!box) return; box.querySelector('#pInfo').textContent = `${st.clue || clue}　｜　${st.job || (st.state === 'panel' ? '正在答題' : '準備中')}　｜　${st.m ? `第 ${st.m.i + 1} 波　♥ ${st.m.hearts}` : ''}　｜　${st.b ? `還要 ${st.b.hp} 次` : `剩 ${st.time ?? '—'} 秒`}`; box.querySelector('#pSaid').textContent = (st.said || []).join('　'); };
+    function screen() {
+      g.EAG.close(); box = el('section', 'pair'); const cv = el('canvas'), bar = el('div', 'pbar'), b2 = el('div', 'pcmd'), i = el('p'), s = el('p'); i.id = 'pInfo'; s.id = 'pSaid'; bar.append(i, s); b2.append(...L.ORDERS.map(o => btn(L.text(o), 'btn small', () => send({ t: 'cmd', w: o }))), btn('顯示間諜', 'btn small', e => { spy = !spy; e.target.textContent = spy ? '隱藏間諜' : '顯示間諜'; }), btn('離開', 'btn small', () => { stop(); box.remove(); box = null; back(); })); box.append(cv, bar, b2); document.body.append(box); const c = cv.getContext('2d'); let f;
+      cv.onpointerdown = e => { const x = (e.offsetX - f.x) / f.k, y = (e.offsetY - f.y) / f.k; if (x > 0 && y > 0 && x < V.W && y < V.H) send({ t: 'ping', x: Math.round(x), y: Math.round(y) }); };
+      const loop = () => { if (!box) return; const d = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight; if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); } c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h); f = V.fit(w, h, bar.offsetHeight + 8, b2.offsetHeight + 8); g.EAC.tall = !!st.tall; if (R) V.draw(c, Object.assign({}, st, { R, spy, fog: false, asked: st.asked || [] }), f, (performance.now() - T0) / 1000); if (Date.now() - last > 5000) i.textContent = '學生端沒有回應，可能暫停或斷線了…'; requestAnimationFrame(loop); }; loop();
+    }
+  }
+  g.EAP = { host, join, map, tick, stop, get state() { return { role, room, live, dc: dc && dc.readyState }; }, _noBC() { bc && bc.close(); bc = null; } };
+})(window);
