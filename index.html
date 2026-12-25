@@ -1,18 +1,24 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="robots" content="noindex,nofollow"><title>單字獵人</title>
+<meta name="robots" content="noindex,nofollow"><title>英文特務</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="英文特務"><meta name="theme-color" content="#2a2360">
 <link rel="stylesheet" href="css/style.css"></head><body>
-<canvas id="cv" aria-hidden="true"></canvas>
-<main id="home" class="screen"></main>
-<section id="play" class="screen" hidden>
-  <header id="hud"><button id="bPause" class="ic" aria-label="暫停">Ⅱ</button><div id="shield" aria-label="護盾"></div><div id="prog"></div><div id="score">0</div></header>
-  <div id="prompt" aria-live="polite"></div>
-  <div id="field"></div>
-  <div id="tiles" hidden></div>
+<canvas id="cv" aria-label="任務地圖"></canvas><canvas id="cv3" aria-label="3D 任務地圖" hidden></canvas>
+<main id="home"></main>
+<section id="play" hidden>
+  <div id="top"><header id="hud"><button id="bPause" class="ic" aria-label="暫停"></button><div id="hearts"></div><div id="wave"><b id="wname"></b><div class="meter"><i id="wbar"></i></div><span id="time"></span></div><div id="slots" aria-label="線索格"></div><button id="bBook" class="btn small"><span>線索本</span></button></header>
+  <div id="hq"><div><div id="job"></div><div id="clue"></div></div><button id="hearClue" class="ic" aria-label="再聽一次線索"></button></div></div>
+  <div id="alert" role="alert"></div>
+  <div id="stick" aria-label="搖桿" hidden><i id="knob"></i></div>
+  <button id="aim" hidden></button>
+  <div id="panel" hidden></div>
+  <div id="combo" aria-hidden="true"></div>
   <div id="note" role="status"></div>
 </section>
 <section id="modal" hidden></section>
-<script src="js/config.js"></script><script src="js/data.js"></script><script src="js/logic.js"></script>
-<script src="js/store.js"></script><script src="js/sound.js"></script><script src="js/scene.js"></script><script src="js/teacher.js"></script><script src="js/game.js"></script>
+<div id="wipe" aria-hidden="true"></div>
+<script src="js/config.js"></script><script src="js/words.js"></script><script src="js/questions.js"></script><script src="js/logic.js"></script><script src="js/grammar.js"></script><script src="js/core.js"></script><script src="js/art.js"></script><script src="js/icons.js"></script>
+<script src="js/store.js"></script><script src="js/sound.js"></script><script src="js/world.js"></script><script src="js/teacher.js"></script><script src="js/pair.js"></script><script src="js/lib/three.min.js"></script><script src="js/view3d.js"></script><script src="js/game.js"></script>
 </body></html>
